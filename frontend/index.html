@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BriefReady — Clarity Before Commitment.</title>
+  <meta
+    name="description"
+    content="Transform vague client project requests into structured, editable, evidence-backed project briefs."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <path d="m9 15 2 2 4-4" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">BriefReady</span>
+          <span class="brand-tagline">Clarity Before Commitment.</span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        id="ai-status-pill"
+        class="status-pill status-checking"
+        aria-live="polite"
+        title="Click to check Gemini API connection status"
+      >
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="ai-status-label">Checking backend…</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-content">
+    <!-- Setup Notice (shown only when API key is missing or backend unreachable) -->
+    <section
+      id="setup-banner"
+      class="notice-banner notice-warning hidden"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="notice-body">
+        <div class="notice-icon" aria-hidden="true">!</div>
+        <div class="notice-content">
+          <h2 id="setup-banner-title" class="notice-title">Gemini API setup required</h2>
+          <p id="setup-banner-message" class="notice-text">
+            BriefReady never uses fake AI results. Connect a real Gemini API key on the backend before running an analysis.
+          </p>
+          <ol id="setup-steps-list" class="setup-steps hidden"></ol>
+        </div>
+      </div>
+      <button type="button" id="recheck-health-btn" class="btn btn-secondary btn-sm">
+        Recheck status
+      </button>
+    </section>
+
+    <!-- Intro + Input Composer -->
+    <section class="card composer-card" aria-labelledby="composer-heading">
+      <div class="composer-header">
+        <div>
+          <h1 id="composer-heading" class="page-title">
+            Turn vague client requests into structured project briefs
+          </h1>
+          <p class="page-subtitle">
+            Paste a client email, message, or discovery note. BriefReady separates confirmed facts from unclear statements, missing decisions, and explicit exclusions — without inventing requirements.
+          </p>
+        </div>
+      </div>
+
+      <form id="analyse-form" class="composer-form" novalidate>
+        <div class="label-row">
+          <label for="project-request-input" class="input-label">
+            Client project request
+          </label>
+          <div class="sample-actions" aria-label="Optional sample request inputs">
+            <span class="sample-label">Try sample text:</span>
+            <button type="button" class="link-chip" data-sample="detailed">
+              Vague website email
+            </button>
+            <button type="button" class="link-chip" data-sample="short">
+              Very short request
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          id="project-request-input"
+          name="project_request"
+          class="request-textarea"
+          rows="8"
+          maxlength="20000"
+          placeholder="Paste one client project request here… For example: “Hi, we need a clean, modern website for our dental clinic with an appointment form and mobile support. We don’t need a blog. Looking to launch soon.”"
+          aria-describedby="input-meta input-error"
+        ></textarea>
+
+        <div id="input-meta" class="input-meta">
+          <span id="char-count">0 / 20,000 characters</span>
+          <span class="meta-separator" aria-hidden="true">•</span>
+          <span id="word-count">0 words</span>
+          <span class="meta-hint">API keys stay strictly on the backend server.</span>
+        </div>
+
+        <p id="input-error" class="field-error hidden" role="alert"></p>
+
+        <div class="composer-actions">
+          <button type="button" id="clear-btn" class="btn btn-ghost">
+            Clear
+          </button>
+          <button type="submit" id="analyse-btn" class="btn btn-primary btn-lg">
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+            <span id="analyse-btn-label">Analyse Project</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Error State -->
+    <section
+      id="error-panel"
+      class="notice-banner notice-error hidden"
+      role="alert"
+      aria-live="assertive"
+    >
+      <div class="notice-body">
+        <div class="notice-icon notice-icon-error" aria-hidden="true">×</div>
+        <div class="notice-content">
+          <h2 id="error-title" class="notice-title">Could not analyse project</h2>
+          <p id="error-message" class="notice-text"></p>
+          <ol id="error-steps-list" class="setup-steps hidden"></ol>
+        </div>
+      </div>
+      <div class="notice-actions">
+        <button type="button" id="retry-btn" class="btn btn-secondary btn-sm">
+          Try again
+        </button>
+        <button type="button" id="dismiss-error-btn" class="btn btn-ghost btn-sm">
+          Dismiss
+        </button>
+      </div>
+    </section>
+
+    <!-- Loading State -->
+    <section
+      id="loading-panel"
+      class="card loading-card hidden"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div class="loading-spinner-lg" aria-hidden="true"></div>
+      <h2 id="loading-title" class="loading-title">Analysing client request…</h2>
+      <p id="loading-text" class="loading-text">
+        Extracting confirmed facts, flagging ambiguities and missing decisions, and verifying every evidence quotation against the original text.
+      </p>
+      <div class="skeleton-grid" aria-hidden="true">
+        <div class="skeleton-box"></div>
+        <div class="skeleton-box"></div>
+        <div class="skeleton-box"></div>
+      </div>
+    </section>
+
+    <!-- Empty State -->
+    <section id="empty-state" class="empty-state" aria-label="How BriefReady works">
+      <div class="empty-step">
+        <span class="step-num">1</span>
+        <h2 class="step-title">Facts vs. gaps</h2>
+        <p class="step-desc">
+          Separates <strong>Confirmed</strong> requirements (with verbatim quotes), <strong>Unclear</strong> statements, <strong>Missing</strong> decisions, and explicit rejections.
+        </p>
+      </div>
+      <div class="empty-step">
+        <span class="step-num">2</span>
+        <h2 class="step-title">Editable brief</h2>
+        <p class="step-desc">
+          Drafts a structured brief using confirmed details only — unresolved items are clearly marked <em>“To be confirmed”</em>.
+        </p>
+      </div>
+      <div class="empty-step">
+        <span class="step-num">3</span>
+        <h2 class="step-title">Ready to follow up</h2>
+        <p class="step-desc">
+          Generates a deliverables checklist and prioritised client questions so you can confirm scope before committing.
+        </p>
+      </div>
+    </section>
+
+    <!-- Analysis Results Workspace -->
+    <div id="results-section" class="results-section hidden">
+      <!-- Results Summary & Quick Nav -->
+      <section class="card summary-card" aria-labelledby="summary-heading">
+        <div class="summary-top">
+          <div>
+            <div class="summary-badges">
+              <span id="clarity-badge" class="badge badge-neutral">Clarity: —</span>
+              <span id="verification-badge" class="badge badge-verified">0 quotes verified</span>
+              <span id="model-badge" class="badge badge-subtle">Gemini</span>
+            </div>
+            <h2 id="summary-heading" class="section-heading">Analysis overview</h2>
+            <p id="assessment-summary" class="summary-text"></p>
+          </div>
+
+          <div class="summary-counts" aria-label="Item counts">
+            <div class="count-tile count-confirmed">
+              <span id="count-confirmed" class="count-num">0</span>
+              <span class="count-label">Confirmed</span>
+            </div>
+            <div class="count-tile count-unclear">
+              <span id="count-unclear" class="count-num">0</span>
+              <span class="count-label">Unclear</span>
+            </div>
+            <div class="count-tile count-missing">
+              <span id="count-missing" class="count-num">0</span>
+              <span class="count-label">Missing</span>
+            </div>
+            <div class="count-tile count-rejected">
+              <span id="count-rejected" class="count-num">0</span>
+              <span class="count-label">Rejected</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Short / Vague Request Explanation -->
+        <div id="vague-warning" class="inline-callout callout-amber hidden" role="note">
+          <h3 class="callout-title">This request is too short or vague to scope reliably</h3>
+          <p class="callout-text">
+            Based on what was provided, the following cannot be determined yet:
+          </p>
+          <ul id="cannot-determine-list" class="callout-list"></ul>
+        </div>
+
+        <!-- Validation Warnings (if backend downgraded/removed any unverified quotes) -->
+        <details id="validation-warnings-box" class="warnings-details hidden">
+          <summary id="validation-warnings-summary">Backend validation adjustments</summary>
+          <ul id="validation-warnings-list" class="warnings-list"></ul>
+        </details>
+
+        <nav class="section-nav" aria-label="Jump to analysis section">
+          <a href="#findings-section" class="nav-pill">Findings</a>
+          <a href="#original-section" class="nav-pill">Original request</a>
+          <a href="#brief-section" class="nav-pill">Editable brief</a>
+          <a href="#deliverables-section" class="nav-pill">Deliverables</a>
+          <a href="#questions-section" class="nav-pill">Client questions</a>
+          <button type="button" id="scroll-top-btn" class="nav-pill nav-pill-btn">
+            Edit input ↑
+          </button>
+        </nav>
+      </section>
+
+      <!-- Three Core Sections: CONFIRMED / UNCLEAR / MISSING -->
+      <section id="findings-section" class="findings-grid" aria-label="Requirement breakdown">
+        <!-- CONFIRMED -->
+        <article class="card finding-column col-confirmed" aria-labelledby="confirmed-heading">
+          <header class="column-header">
+            <div>
+              <h2 id="confirmed-heading" class="column-title">Confirmed</h2>
+              <p class="column-subtitle">Explicit requirements backed by exact quotes</p>
+            </div>
+            <span id="confirmed-pill-count" class="column-count">0</span>
+          </header>
+          <div id="confirmed-list" class="finding-list"></div>
+        </article>
+
+        <!-- UNCLEAR -->
+        <article class="card finding-column col-unclear" aria-labelledby="unclear-heading">
+          <header class="column-header">
+            <div>
+              <h2 id="unclear-heading" class="column-title">Unclear</h2>
+              <p class="column-subtitle">Vague or ambiguous statements to clarify</p>
+            </div>
+            <span id="unclear-pill-count" class="column-count">0</span>
+          </header>
+          <div id="unclear-list" class="finding-list"></div>
+        </article>
+
+        <!-- MISSING -->
+        <article class="card finding-column col-missing" aria-labelledby="missing-heading">
+          <header class="column-header">
+            <div>
+              <h2 id="missing-heading" class="column-title">Missing</h2>
+              <p class="column-subtitle">Important decisions not mentioned at all</p>
+            </div>
+            <span id="missing-pill-count" class="column-count">0</span>
+          </header>
+          <div id="missing-list" class="finding-list"></div>
+        </article>
+      </section>
+
+      <!-- Explicitly Rejected / Out of Scope (distinct from Missing) -->
+      <section class="card rejected-card" aria-labelledby="rejected-heading">
+        <div class="section-header-row">
+          <div>
+            <h2 id="rejected-heading" class="section-heading">Explicitly rejected / out of scope</h2>
+            <p class="section-subtitle">
+              Items the client explicitly excluded — kept strictly separate from unmentioned (missing) decisions.
+            </p>
+          </div>
+          <span id="rejected-pill-count" class="badge badge-rejected">0</span>
+        </div>
+        <div id="rejected-list" class="rejected-list"></div>
+      </section>
+
+      <!-- Original Project Request with Verified Quote Highlights -->
+      <section id="original-section" class="card" aria-labelledby="original-heading">
+        <div class="section-header-row">
+          <div>
+            <h2 id="original-heading" class="section-heading">Original project request</h2>
+            <p class="section-subtitle">
+              Verified quotes from your client request are highlighted below. Click any quote badge above to jump to it.
+            </p>
+          </div>
+          <button type="button" id="copy-original-btn" class="btn btn-secondary btn-sm">
+            Copy original
+          </button>
+        </div>
+
+        <div class="highlight-legend" aria-label="Highlight color key">
+          <span class="legend-item"><span class="legend-swatch swatch-confirmed"></span> Confirmed</span>
+          <span class="legend-item"><span class="legend-swatch swatch-unclear"></span> Unclear</span>
+          <span class="legend-item"><span class="legend-swatch swatch-rejected"></span> Rejected</span>
+        </div>
+
+        <div id="original-request-display" class="original-request-box"></div>
+      </section>
+
+      <!-- Deliverables Checklist & Prioritised Client Questions -->
+      <section class="two-col-grid">
+        <article id="deliverables-section" class="card" aria-labelledby="deliverables-heading">
+          <div class="section-header-row">
+            <div>
+              <h2 id="deliverables-heading" class="section-heading">Deliverables checklist</h2>
+              <p class="section-subtitle">Track agreed deliverables and items awaiting confirmation.</p>
+            </div>
+            <span id="deliverables-progress" class="badge badge-neutral">0 / 0 checked</span>
+          </div>
+          <ul id="deliverables-list" class="checklist"></ul>
+        </article>
+
+        <article id="questions-section" class="card" aria-labelledby="questions-heading">
+          <div class="section-header-row">
+            <div>
+              <h2 id="questions-heading" class="section-heading">Prioritised client questions</h2>
+              <p class="section-subtitle">Ordered by impact so you resolve the biggest risks first.</p>
+            </div>
+            <button type="button" id="copy-questions-btn" class="btn btn-secondary btn-sm">
+              Copy questions
+            </button>
+          </div>
+          <ol id="questions-list" class="questions-list"></ol>
+        </article>
+      </section>
+
+      <!-- Structured Editable Project Brief -->
+      <section id="brief-section" class="card brief-card" aria-labelledby="brief-heading">
+        <div class="brief-header">
+          <div>
+            <h2 id="brief-heading" class="section-heading">Editable project brief</h2>
+            <p class="section-subtitle">
+              Built strictly from confirmed information. Unresolved details remain <strong>“To be confirmed”</strong> — edit freely before sharing with your client.
+            </p>
+          </div>
+
+          <div class="brief-toolbar">
+            <div class="segmented-control" role="tablist" aria-label="Brief view mode">
+              <button
+                type="button"
+                id="mode-edit-btn"
+                class="seg-btn active"
+                role="tab"
+                aria-selected="true"
+                aria-controls="brief-editor"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                id="mode-preview-btn"
+                class="seg-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="brief-preview"
+              >
+                Preview
+              </button>
+            </div>
+
+            <button type="button" id="reset-brief-btn" class="btn btn-ghost btn-sm">
+              Reset
+            </button>
+            <button type="button" id="copy-brief-btn" class="btn btn-primary btn-sm">
+              Copy brief
+            </button>
+          </div>
+        </div>
+
+        <div id="brief-edited-note" class="brief-edited-note hidden">
+          You have unsaved local edits in this brief. Click <strong>Copy brief</strong> to copy your updated version.
+        </div>
+
+        <!-- Edit Form -->
+        <div id="brief-editor" class="brief-editor" role="tabpanel" aria-labelledby="mode-edit-btn">
+          <div class="brief-grid">
+            <div class="brief-field brief-full">
+              <div class="brief-label-row">
+                <label for="brief-project-title">Project title</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-project-title">To be confirmed</span>
+              </div>
+              <input type="text" id="brief-project-title" class="brief-input" />
+            </div>
+
+            <div class="brief-field brief-full">
+              <div class="brief-label-row">
+                <label for="brief-overview">Project overview</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-overview">To be confirmed</span>
+              </div>
+              <textarea id="brief-overview" class="brief-textarea" rows="3"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-objectives">Objectives (one per line)</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-objectives">To be confirmed</span>
+              </div>
+              <textarea id="brief-objectives" class="brief-textarea" rows="3"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-target-audience">Target audience</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-target-audience">To be confirmed</span>
+              </div>
+              <textarea id="brief-target-audience" class="brief-textarea" rows="3"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-confirmed-scope">Confirmed scope (one per line)</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-confirmed-scope">To be confirmed</span>
+              </div>
+              <textarea id="brief-confirmed-scope" class="brief-textarea" rows="4"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-out-of-scope">Out of scope / explicitly rejected (one per line)</label>
+              </div>
+              <textarea id="brief-out-of-scope" class="brief-textarea" rows="4"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-deliverables-summary">Deliverables summary (one per line)</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-deliverables-summary">To be confirmed</span>
+              </div>
+              <textarea id="brief-deliverables-summary" class="brief-textarea" rows="3"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-constraints">Constraints &amp; preferences (one per line)</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-constraints">To be confirmed</span>
+              </div>
+              <textarea id="brief-constraints" class="brief-textarea" rows="3"></textarea>
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-timeline">Timeline / deadline</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-timeline">To be confirmed</span>
+              </div>
+              <input type="text" id="brief-timeline" class="brief-input" />
+            </div>
+
+            <div class="brief-field">
+              <div class="brief-label-row">
+                <label for="brief-budget">Budget</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-budget">To be confirmed</span>
+              </div>
+              <input type="text" id="brief-budget" class="brief-input" />
+            </div>
+
+            <div class="brief-field brief-full">
+              <div class="brief-label-row">
+                <label for="brief-open-items">Open items requiring confirmation (one per line)</label>
+                <span class="tbc-tag hidden" data-tbc-for="brief-open-items">To be confirmed</span>
+              </div>
+              <textarea id="brief-open-items" class="brief-textarea" rows="4"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Read-only formatted preview -->
+        <div
+          id="brief-preview"
+          class="brief-preview hidden"
+          role="tabpanel"
+          aria-labelledby="mode-preview-btn"
+        ></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span><strong>BriefReady</strong> — Clarity Before Commitment.</span>
+      <span>Built for HackTheFuture Hackathon • No database or login required for MVP</span>
+    </div>
+  </footer>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js?v=2" defer></script>
+</body>
+</html>
