@@ -81,6 +81,18 @@ CONTENT_MEDIA_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Check each optional content/media service individually so mentioning one
+# (for example, photography) never justifies adding another (for example, copywriting).
+OPTIONAL_CONTENT_MEDIA_SERVICES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("copywriting", re.compile(r"\b(?:copywriting|copy\s+writing)\b", re.IGNORECASE)),
+    (
+        "photography",
+        re.compile(r"\b(?:photography|photos?|photo\s+shoots?|photoshoots?|stock\s+photos?)\b", re.IGNORECASE),
+    ),
+    ("content creation", re.compile(r"\bcontent\s+creation\b", re.IGNORECASE)),
+    ("content writing", re.compile(r"\bcontent\s+writing\b", re.IGNORECASE)),
+)
+
 
 def decode_html_entities(text: str) -> str:
     """Decode single-, double-, or multi-encoded HTML entities into plain text.
@@ -234,6 +246,18 @@ def _explain_quote_mismatch(raw_quote: str) -> str:
         "The quoted text did not appear verbatim in the original project request "
         "(it may be paraphrased, reworded, or truncated)."
     )
+
+
+def _is_unmentioned_optional_service(name: str, original_request: str) -> bool:
+    """Return True if a deliverable references an optional content/media service not mentioned in the request."""
+    matched_services = [
+        pattern
+        for _, pattern in OPTIONAL_CONTENT_MEDIA_SERVICES
+        if pattern.search(name)
+    ]
+    if not matched_services:
+        return False
+    return any(not pattern.search(original_request) for pattern in matched_services)
 
 
 def _is_tentative_deliverable(name: str, quote: str, notes: str) -> str | None:
@@ -486,6 +510,9 @@ def validate_and_enrich(
     for item in payload.deliverables_checklist:
         name = _clean_text(item.item, "")
         if not name:
+            continue
+        # Drop AI-invented optional content/media services not mentioned anywhere in the original request.
+        if _is_unmentioned_optional_service(name, original_request):
             continue
         notes = _clean_text(item.notes, "")
         deliv_key = _normalize_key(name)

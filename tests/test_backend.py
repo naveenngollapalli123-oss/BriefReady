@@ -921,6 +921,158 @@ class TestValidator(unittest.TestCase):
         self.assertEqual(body["quote_verification"]["verified_quotes"], 3)
         self.assertEqual(body["quote_verification"]["total_quotes_checked"], 3)
 
+    def test_unrequested_optional_content_media_services_removed(self):
+        original = "We need a wholesale inquiry form and an about page for our roastery."
+        payload = GeminiAnalysisPayload(
+            input_assessment=GeminiInputAssessment(
+                is_too_short_or_vague=False,
+                clarity_score="medium",
+                summary="Wholesale inquiry form and about page requested.",
+                cannot_be_determined=[],
+            ),
+            confirmed=[
+                GeminiConfirmedItem(
+                    requirement="Wholesale inquiry form",
+                    category="Feature",
+                    evidence_quote="wholesale inquiry form",
+                ),
+            ],
+            unclear=[],
+            missing=[],
+            explicitly_rejected=[],
+            project_brief=GeminiProjectBrief(
+                project_title="Roastery Website",
+                overview="Website with wholesale inquiry form and about page.",
+                objectives=["Launch website"],
+                target_audience="Local cafes",
+                confirmed_scope=["Wholesale inquiry form", "About page"],
+                out_of_scope=[],
+                deliverables_summary=["Wholesale inquiry form"],
+                timeline="To be confirmed",
+                budget="To be confirmed",
+                constraints_and_preferences=[],
+                open_items=[],
+            ),
+            deliverables_checklist=[
+                GeminiDeliverableItem(
+                    item="Wholesale inquiry form",
+                    status="to_be_confirmed",
+                    evidence_quote="wholesale inquiry form",
+                    notes="Form fields are not specified yet.",
+                ),
+                GeminiDeliverableItem(
+                    item="Copywriting",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="AI guessed optional service.",
+                ),
+                GeminiDeliverableItem(
+                    item="Photography / photo shoot",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="AI guessed optional service.",
+                ),
+                GeminiDeliverableItem(
+                    item="Content creation",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="AI guessed optional service.",
+                ),
+                GeminiDeliverableItem(
+                    item="Content writing",
+                    status="confirmed",
+                    evidence_quote="about page",
+                    notes="Should still be dropped because content writing is not mentioned.",
+                ),
+            ],
+            client_questions=[],
+        )
+
+        result = validate_and_enrich(payload, original, "gemini-test")
+        names = [d.item for d in result.deliverables_checklist]
+        # Genuinely requested deliverable stays in the checklist even when pending.
+        self.assertEqual(names, ["Wholesale inquiry form"])
+        self.assertEqual(result.deliverables_checklist[0].status, "to_be_confirmed")
+
+    def test_mentioning_one_optional_service_does_not_allow_another(self):
+        original = (
+            "We need a home page and a wholesale inquiry form. "
+            "We are still deciding on photography for the site."
+        )
+        payload = GeminiAnalysisPayload(
+            input_assessment=GeminiInputAssessment(
+                is_too_short_or_vague=False,
+                clarity_score="medium",
+                summary="Home page and form requested; photography is undecided.",
+                cannot_be_determined=[],
+            ),
+            confirmed=[
+                GeminiConfirmedItem(
+                    requirement="Wholesale inquiry form",
+                    category="Feature",
+                    evidence_quote="wholesale inquiry form",
+                ),
+            ],
+            unclear=[],
+            missing=[],
+            explicitly_rejected=[],
+            project_brief=GeminiProjectBrief(
+                project_title="Business Website",
+                overview="Website with home page and wholesale inquiry form.",
+                objectives=["Launch website"],
+                target_audience="To be confirmed",
+                confirmed_scope=["Home page", "Wholesale inquiry form"],
+                out_of_scope=[],
+                deliverables_summary=["Home page", "Wholesale inquiry form"],
+                timeline="To be confirmed",
+                budget="To be confirmed",
+                constraints_and_preferences=[],
+                open_items=[],
+            ),
+            deliverables_checklist=[
+                GeminiDeliverableItem(
+                    item="Wholesale inquiry form",
+                    status="confirmed",
+                    evidence_quote="wholesale inquiry form",
+                    notes="",
+                ),
+                GeminiDeliverableItem(
+                    item="Photography",
+                    status="to_be_confirmed",
+                    evidence_quote="still deciding on photography",
+                    notes="Mentioned as undecided.",
+                ),
+                GeminiDeliverableItem(
+                    item="Copywriting",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="Not mentioned in original request.",
+                ),
+                GeminiDeliverableItem(
+                    item="Copywriting & Photography",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="Bundles unmentioned copywriting with mentioned photography.",
+                ),
+                GeminiDeliverableItem(
+                    item="Content writing",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="Not mentioned in original request.",
+                ),
+            ],
+            client_questions=[],
+        )
+
+        result = validate_and_enrich(payload, original, "gemini-test")
+        deliv_map = {d.item: d for d in result.deliverables_checklist}
+        self.assertEqual(
+            list(deliv_map.keys()),
+            ["Wholesale inquiry form", "Photography"],
+        )
+        self.assertEqual(deliv_map["Wholesale inquiry form"].status, "confirmed")
+        self.assertEqual(deliv_map["Photography"].status, "to_be_confirmed")
+
 
 def make_api_error(
     code: int,
