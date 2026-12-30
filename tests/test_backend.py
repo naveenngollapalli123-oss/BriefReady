@@ -485,6 +485,147 @@ class TestValidator(unittest.TestCase):
         self.assertEqual(len(result.quote_verification.adjustments), 1)
         self.assertIn("ellipsis", result.quote_verification.adjustments[0].reason.lower())
 
+    def test_explicitly_rejected_items_never_appear_as_deliverables_or_open_items(self):
+        original = (
+            "Pine Street Roasters needs a website with a home page, "
+            "an about page explaining their roasting story, and a wholesale "
+            "inquiry form for local cafes. The site must be mobile-friendly. "
+            "A blog and online store/checkout are explicitly excluded from this phase."
+        )
+
+        payload = GeminiAnalysisPayload(
+            input_assessment=GeminiInputAssessment(
+                is_too_short_or_vague=False,
+                clarity_score="high",
+                summary="Website requirements and exclusions are specified.",
+                cannot_be_determined=[],
+            ),
+            confirmed=[],
+            unclear=[],
+            missing=[
+                GeminiMissingItem(
+                    topic="Blog",
+                    description="Blog requirements are not needed.",
+                    impact="Should not be treated as pending.",
+                    priority="medium",
+                ),
+                GeminiMissingItem(
+                    topic="Online store",
+                    description="Store requirements are not needed.",
+                    impact="Should not be treated as pending.",
+                    priority="medium",
+                ),
+            ],
+            explicitly_rejected=[
+                GeminiRejectedItem(
+                    item="Blog",
+                    evidence_quote="A blog",
+                    notes="Explicitly excluded from this phase.",
+                ),
+                GeminiRejectedItem(
+                    item="Online store",
+                    evidence_quote="online store/checkout",
+                    notes="Explicitly excluded from this phase.",
+                ),
+            ],
+            project_brief=GeminiProjectBrief(
+                project_title="Pine Street Roasters Website",
+                overview="Website for a specialty coffee roastery.",
+                objectives=["Launch website"],
+                target_audience="Local cafes",
+                confirmed_scope=["Home page", "About page", "Blog"],
+                out_of_scope=[],
+                deliverables_summary=[
+                    "Home page",
+                    "About page",
+                    "Blog",
+                    "Online store / checkout",
+                ],
+                timeline="To be confirmed",
+                budget="To be confirmed",
+                constraints_and_preferences=["Mobile-friendly"],
+                open_items=[
+                    "Confirm blog requirements",
+                    "Decide on online store",
+                ],
+            ),
+            deliverables_checklist=[
+                GeminiDeliverableItem(
+                    item="Home page",
+                    status="confirmed",
+                    evidence_quote="a home page",
+                    notes="",
+                ),
+                GeminiDeliverableItem(
+                    item="About page",
+                    status="confirmed",
+                    evidence_quote="an about page",
+                    notes="",
+                ),
+                GeminiDeliverableItem(
+                    item="Wholesale inquiry form",
+                    status="confirmed",
+                    evidence_quote="a wholesale inquiry form",
+                    notes="",
+                ),
+                GeminiDeliverableItem(
+                    item="Blog",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="",
+                ),
+                GeminiDeliverableItem(
+                    item="Online store / checkout",
+                    status="to_be_confirmed",
+                    evidence_quote="",
+                    notes="",
+                ),
+            ],
+            client_questions=[
+                GeminiClientQuestion(
+                    priority="medium",
+                    topic="Blog",
+                    question="Do you need a blog?",
+                    reason="Should not ask about an explicitly excluded item.",
+                ),
+                GeminiClientQuestion(
+                    priority="medium",
+                    topic="Online store",
+                    question="Do you need an online store?",
+                    reason="Should not ask about an explicitly excluded item.",
+                ),
+            ],
+        )
+
+        result = validate_and_enrich(payload, original, "gemini-test")
+
+        deliverable_names = [
+            d.item.lower() for d in result.deliverables_checklist
+        ]
+
+        # Explicit exclusions must not appear in the deliverables checklist.
+        self.assertFalse(any("blog" in name for name in deliverable_names))
+        self.assertFalse(any("online store" in name for name in deliverable_names))
+
+        # They must remain in the explicit exclusions section.
+        self.assertEqual(
+            [r.item for r in result.explicitly_rejected],
+            ["Blog", "Online store"],
+        )
+
+        # They must not appear as missing decisions or client questions.
+        self.assertFalse(any("blog" in m.topic.lower() for m in result.missing))
+        self.assertFalse(any("online store" in m.topic.lower() for m in result.missing))
+        self.assertFalse(any("blog" in q.topic.lower() for q in result.client_questions))
+        self.assertFalse(any("online store" in q.topic.lower() for q in result.client_questions))
+
+        # They must not appear in pending open items or confirmed scope.
+        self.assertFalse(any("blog" in item.lower() for item in result.project_brief.open_items))
+        self.assertFalse(any("online store" in item.lower() for item in result.project_brief.open_items))
+        self.assertFalse(any("blog" in item.lower() for item in result.project_brief.confirmed_scope))
+        self.assertFalse(any("online store" in item.lower() for item in result.project_brief.confirmed_scope))
+
+
     def test_decode_html_entities_single_double_triple_uppercase_and_missing_semi(self):
         self.assertEqual(decode_html_entities("&#x20;&#x4D;&#x41;&#x50;"), " MAP")
         self.assertEqual(decode_html_entities("&#X4D;&#X41;&#X50;"), "MAP")

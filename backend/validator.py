@@ -297,8 +297,15 @@ def _matches_any_key(text: str, keys: set[str]) -> bool:
     item_key = _normalize_key(text)
     if not item_key:
         return False
-    return item_key in keys
 
+    return any(
+        key and (
+            item_key == key
+            or f" {key} " in f" {item_key} "
+            or f" {item_key} " in f" {key} "
+        )
+        for key in keys
+    )
 
 def validate_and_enrich(
     payload: GeminiAnalysisPayload,
@@ -558,10 +565,17 @@ def validate_and_enrich(
                 notes=notes,
                 quote_verified=bool(matched_quote),
             )
-        )
+        )   
+  
 
     # 5. Clean, deduplicate, and prioritise missing decisions & client questions.
     rejected_keys = {_normalize_key(r.item) for r in explicitly_rejected if _normalize_key(r.item)}
+    # Remove deliverables that are explicitly rejected by the client.
+    # They belong only in the out-of-scope section, never in pending scope.
+    deliverables = [
+        d for d in deliverables
+        if not _matches_any_key(d.item, rejected_keys)
+    ]
 
     raw_missing = [
         GeminiMissingItem(
@@ -581,7 +595,7 @@ def validate_and_enrich(
         topic_key = _normalize_key(m.topic)
         if not topic_key or topic_key in seen_missing_topics:
             continue
-        if topic_key in rejected_keys:
+        if _matches_any_key(m.topic, rejected_keys):
             # Preserve strict separation: explicitly rejected items are not "missing".
             continue
         seen_missing_topics.add(topic_key)
@@ -601,13 +615,21 @@ def validate_and_enrich(
 
     questions: list[GeminiClientQuestion] = []
     seen_question_keys: set[str] = set()
+
     for q in raw_questions:
+        # Never ask questions about explicitly excluded items.
+        if (
+            _matches_any_key(q.topic, rejected_keys)
+            or _matches_any_key(q.question, rejected_keys)
+        ):
+            continue
+
         q_key = _normalize_key(q.question)
         if not q_key or q_key in seen_question_keys:
             continue
+
         seen_question_keys.add(q_key)
         questions.append(q)
-
     # 6. Normalise brief and keep it strictly consistent with verified findings.
     brief = _normalize_brief(payload.project_brief)
     if explicitly_rejected:
@@ -643,7 +665,11 @@ def validate_and_enrich(
 
     # Ensure pending deliverables appear in open items without repeating existing entries.
     existing_open_keys = {_normalize_key(o) for o in brief.open_items if _normalize_key(o)}
-    open_items = [o for o in brief.open_items if _normalize_key(o) != _normalize_key(TO_BE_CONFIRMED)]
+    open_items = [
+    o for o in brief.open_items
+    if _normalize_key(o) != _normalize_key(TO_BE_CONFIRMED)
+    and not _matches_any_key(o, rejected_keys)
+]
     for pending in pending_deliverables:
         p_key = _normalize_key(pending.item)
         if p_key and not any(p_key in ek for ek in existing_open_keys):
